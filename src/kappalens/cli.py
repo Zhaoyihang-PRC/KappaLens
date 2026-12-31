@@ -12,6 +12,7 @@ from .dsf import analyze_dsf
 from .electrons import analyze_electrons, export_electron_states
 from .gk import analyze_gk
 from .modes import analyze_modes
+from .primitive import primitive_inputs
 from .renorm import analyze_renorm
 from .thermoelectric import analyze_thermoelectric
 
@@ -42,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
                 if model.get("atom_map") or model.get("groups_csv"):
                     groups = load_groups(config, model)
                     print(f"{model['name']} mapped atoms: {', '.join(f'{k}={len(v)}' for k,v in groups.items())}")
+                if "primitive_fc2" in model:
+                    poscar, fc = primitive_inputs(config, model)
+                    print(f"{model['name']} primitive_fc2: {poscar}, {fc}")
                 if model.get("heat_current_csv"):
                     print(f"{model['name']} heat-current groups: {', '.join(current_groups(config, model))}")
                 for key in ("kappa_hdf5", "phonon_hdf5", "heat_current_csv", "dsf_npz", "dsf_csv"):
