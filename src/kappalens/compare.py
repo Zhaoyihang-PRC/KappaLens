@@ -25,6 +25,8 @@ def compare_models(config: dict, stage: str) -> Path:
             raise AnalysisError(f"Cannot read {path}: {exc}") from exc
     reference = next(iter(summaries.values()))
     for name, summary in summaries.items():
+        if stage == "modes" and summary.get("normalization") != reference.get("normalization"):
+            raise AnalysisError(f"{name}: normalization labels differ or are missing.")
         if abs(summary["temperature_k"] - reference["temperature_k"]) > 0.5:
             raise AnalysisError(f"{name}: temperature differs; comparison would be invalid.")
         if set(summary["directions"]) != set(reference["directions"]):

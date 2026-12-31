@@ -20,7 +20,7 @@ trajectories, manuscripts, or server configuration are included.
 
 | Command | Input | Output | Interpretation |
 | --- | --- | --- | --- |
-| `modes` | Phono3py `kappa-*.hdf5`, `phonon-*.hdf5`, atom-group map | Mode-by-mode weights and projected intraband conductivity | Group character of heat-carrying phonon eigenvectors |
+| `modes` | Phono3py `kappa-*.hdf5`, phonon HDF5 or identity-cell FC2, atom-group map | Mode-by-mode weights and projected intraband conductivity | Group character of heat-carrying phonon eigenvectors |
 | `gk` | Time series of total and group heat currents | All ordered group correlation integrals and block standard errors | Green–Kubo contribution under a stated energy/virial partition |
 | `dsf` | Dynasor NPZ or spectrum CSV | Damped-oscillator peak position, width, fit quality | Spectral diagnostic; not a conductivity |
 | `compare` | Completed summaries for multiple systems | Component tables and pairwise differences | Like-for-like comparison within one method |
@@ -37,7 +37,7 @@ instead use an explicit `heat_current_groups` list without a phonon atom map.
 ### Scientific scope
 
 - `modes` applies to a periodic crystal with matching Phono3py conductivity
-  and eigenvector files ([1](#ref-1), [2](#ref-2)). It projects **intraband**
+  and eigenvectors ([1](#ref-1), [2](#ref-2)). It projects **intraband**
   `mode_kappa`; a Wigner or other interband term is outside this projection
   ([3](#ref-3), [4](#ref-4)). The program verifies that `mode_kappa`
   reconstructs the source `kappa` before reporting group results.
@@ -164,6 +164,81 @@ mode character, not the physical displacement amplitude `|e_iα|²/m_i`. The
 atom-group projection is KappaLens's stated diagnostic convention; the
 Phono3py papers describe the upstream phonon calculation, not an endorsement
 of a unique atom-owned conductivity ([1](#ref-1), [2](#ref-2)).
+
+#### New in 0.4.0 — frequency windows and a second eigenvector input
+
+Add the following object to a model or to the root of the project JSON.
+The names refer to orthogonal unit directions in `directions_cart`. One axis
+reports that direction. Two or three axes report the arithmetic mean of their
+conductivity projections.
+
+```json
+{
+  "mode_bands": {
+    "directions": ["x", "y"],
+    "edges_thz": [1, 3, 8],
+    "minimum_thz": 0.0001,
+    "threshold": 0.5
+  }
+}
+```
+
+Run `kappalens modes --config project.json`. The new `mode_bands.csv` has an
+`all` row and one row per window for each group. Frequencies must exceed
+`minimum_thz` (default 0). An exact edge goes into the higher window.
+The summary records excluded conductivity, weights, signed terms and the
+CSV digest. The regular tensor reconstruction still checks **all** modes.
+
+- `projected_fraction_kappa` sums each mode's conductivity multiplied by
+  the group's mass-weighted eigenvector character. It divides by the window
+  conductivity. Group characters are averaged within degenerate blocks.
+- `above_fraction_kappa` counts the **entire** conductivity of modes whose
+  group character strictly exceeds the threshold (default 0.5). It uses
+  the same denominator as the projection. These two diagnostics overlap.
+  Never add them. A mode with character 0.4 contributes 40% of its
+  conductivity to the projection and zero to the default threshold selection.
+- `above_fraction_modes` and `above_fraction_heat_capacity` use star
+  multiplicities. `window_fraction_kappa` compares the window to all
+  retained modes. Fractions use units of one. Signed conductivities can
+  produce fractions outside [0, 1]. Empty denominators yield blank fields.
+- Optional Phono3py datasets provide more diagnostics. `heat_capacity` and
+  `gv_by_gv` allow heat-capacity-weighted RMS projected velocities in m/s.
+  With `kappa_unit_conversion` the program also reports a common-lifetime
+  (1 ps) reference using the same harmonic modes. This reference removes
+  lifetime variation by construction. It is a sensitivity test. `gamma`
+  enables a linewidth-versus-frequency flag. Neither test proves a mechanism.
+
+For a **primitive identity supercell only**, install
+`python -m pip install -e ".[fc2]"` in a compatible Python environment.
+Keep the original conductivity HDF5, group map and order confirmations.
+Replace the model's `phonon_hdf5` key with the following field.
+
+```json
+{
+  "primitive_fc2": {
+    "poscar": "POSCAR",
+    "force_constants": "fc2.hdf5",
+    "identity_supercell": true
+  }
+}
+```
+
+Supply a full real (N, N, 3, 3) `FORCE_CONSTANTS` or HDF5 `force_constants`
+dataset in eV/Å². The structure must already be primitive, in matching order,
+with standard Phonopy masses and no non-analytical correction. Phonopy
+diagonalizes at the stored q points. KappaLens checks element order, FC2
+exchange symmetry and branch frequencies (default FC2 tolerance 2e-6 THz).
+Independently verify same-element permutations. For a larger supercell,
+custom masses or NAC, supply matched `phonon_hdf5` instead.
+See [Phonopy conventions](https://phonopy.github.io/phonopy/formulation.html)
+and the [Phono3py tensor layout](https://phonopy.github.io/phono3py/input-output-files.html).
+
+Reconstruction now tests each component against
+`0.002 × |reported| + 1e-10 × sum(|mode terms|)`. This avoids a fixed
+absolute floor that could hide a missing small signal. Give each model an
+optional `normalization` label to reject incompatible conventions in
+`compare --stage modes`. Labels do not rescale data. Regenerate summaries
+after changing inputs and check the recorded hashes and imaginary modes.
 
 ### 2. Export group heat currents for `gk`
 
@@ -355,7 +430,7 @@ uncertainty. No electronic rate is mistaken for a phonon lifetime.
 
 ## Development and release status
 
-This is version **0.3.0**, an alpha demo. The repository contains synthetic
+This is version **0.4.0**, an alpha demo. The repository contains synthetic
 tests and CI; any new reader or scientific interpretation should be validated
 against real, independently checked software outputs before publication of a
 material result. Contributions and issue reports should include a minimal
@@ -467,6 +542,33 @@ kappalens init-groups --config project.json --model NAME
 明确采用的一种诊断约定，不能把原始 Phono3py 文献理解为认可“原子独有热导率”
 ([1](#ref-1), [2](#ref-2))。
 
+#### 0.4.0 新增频段分析与原胞二阶力常数输入
+
+在项目或模型中加入上方的 `mode_bands` 配置，运行
+`kappalens modes --config project.json`。指定多个正交方向时，程序取各方向
+热导率的算术平均值。新增的 `mode_bands.csv` 按原子组列出全部保留模式和各频段
+的统计结果。仅保留严格高于 `minimum_thz` 的频率，恰好落在分界点的模式
+进入较高的频段。原有总热导率核对仍覆盖全部模式。
+
+- `projected_fraction_kappa` 将每个模式的热导率乘以该组的质量加权
+  本征矢权重，求和后除以该频段总热导率。
+- `above_fraction_kappa` 只选权重严格超过阈值的模式，将入选模式的完整
+  热导率求和后除以同一分母。例如，权重为 0.4 的模式在前者中按 40% 计入，
+  在默认阈值 0.5 下不入选后者。两项含义不同，不能相加。
+- 份额以 1 表示整体。分母为零或缺少可选数据时，对应字段留空。若有负贡献，
+  份额可超出 0 到 1 的范围。热容、群速度平方、单位换算系数和线宽可分别
+  支持热容份额、均方根群速度、统一寿命 1 ps 的对照和宽峰检查。统一寿命
+  仅用于分析对寿命选择的敏感性。
+
+如缺少声子本征矢文件，可安装 `python -m pip install -e ".[fc2]"`，
+在模型中用上方的 `primitive_fc2` 替换 `phonon_hdf5`。仍需提供热导率文件。
+此入口只适用原胞与超胞相同、默认原子质量且无非解析修正的情况。二阶力常数
+支持完整的 `FORCE_CONSTANTS` 或 HDF5 格式，单位为 eV/Å²。请独立核实同种
+元素的原子顺序。程序对照每条分支频率，默认容差为 2×10⁻⁶ THz。
+新版按分量检查模态求和误差，容差随信号大小及各项绝对值之和缩放。
+可在模型中写明 `normalization` 以检查比较时归一化约定是否一致。该标签
+不会转换厚度或热导率。
+
 ### 分组热流与 Green–Kubo
 
 CSV 需要等间隔的 `time_ps` 或 `time_fs` 列、`Q_total_x/y/z`，以及各组的
@@ -557,7 +659,7 @@ CSV 需要等间隔的 `time_ps` 或 `time_fs` 列、`Q_total_x/y/z`，以及各
 
 ## 开发状态
 
-当前版本 **0.3.0** 为演示版，含合成测试和 CI。真实材料的科学结果仍需使用
+当前版本 **0.4.0** 为演示版，含合成测试和 CI。真实材料的科学结果仍需使用
 独立核验过的输出进行验证。提交问题或改进建议时请使用合成或可公开的最小
 示例，不要上传尚未公开的研究数据。
 

@@ -4,6 +4,11 @@
   "gk_blocks": 4,
   "max_lag_ps": 0.5,
   "plateau_ps": [0.1, 0.3],
+  "mode_bands": {
+    "directions": ["x", "y"],
+    "edges_thz": [1.0, 2.0],
+    "threshold": 0.5
+  },
   "models": [
     {
       "name": "demo_a",
